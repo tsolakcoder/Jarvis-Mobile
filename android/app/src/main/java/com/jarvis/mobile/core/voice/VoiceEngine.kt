@@ -37,7 +37,7 @@ class VoiceEngine(
     val state: StateFlow<VoiceState> = _state.asStateFlow()
 
     private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = TextToSpeech(context, this)
+    private var tts: TextToSpeech? = runCatching { TextToSpeech(context, this) }.getOrNull()
 
     var speechRate: Float = 1.0f
     var speechPitch: Float = 1.0f
@@ -89,7 +89,8 @@ class VoiceEngine(
     }
 
     fun startListening(languageTag: String = "en-US") {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        val available = runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
+        if (!available) {
             _state.value = _state.value.copy(
                 listening = false,
                 lastError = "Speech recognition service is not available on this device."
@@ -97,45 +98,58 @@ class VoiceEngine(
             return
         }
         stopSpeaking()
-        if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
-                it.setRecognitionListener(listener)
+        val started = runCatching {
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
+                    it.setRecognitionListener(listener)
+                }
             }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            _state.value = _state.value.copy(listening = true, partialTranscript = "", lastError = null)
+            recognizer?.startListening(intent)
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        started.onFailure { err ->
+            _state.value = _state.value.copy(
+                listening = false,
+                audioLevelRms = 0f,
+                lastError = "Unable to start microphone: ${err.message ?: "speech service unavailable"}."
+            )
         }
-        _state.value = _state.value.copy(listening = true, partialTranscript = "", lastError = null)
-        recognizer?.startListening(intent)
     }
 
     fun stopListening() {
-        recognizer?.stopListening()
+        runCatching { recognizer?.stopListening() }
         _state.value = _state.value.copy(listening = false, audioLevelRms = 0f)
     }
 
     fun speak(text: String, languageTag: String = "en-US") {
         val engine = tts ?: return
         if (!_state.value.ttsReady || text.isBlank()) return
-        configurePreferredVoice(languageTag)
-        engine.setSpeechRate(speechRate.coerceIn(0.6f, 1.8f))
-        engine.setPitch(speechPitch.coerceIn(0.6f, 1.6f))
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_${System.currentTimeMillis()}")
+        runCatching {
+            configurePreferredVoice(languageTag)
+            engine.setSpeechRate(speechRate.coerceIn(0.6f, 1.8f))
+            engine.setPitch(speechPitch.coerceIn(0.6f, 1.6f))
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_${System.currentTimeMillis()}")
+        }
     }
 
     fun stopSpeaking() {
-        tts?.stop()
+        runCatching { tts?.stop() }
         _state.value = _state.value.copy(speaking = false)
     }
 
     fun release() {
-        recognizer?.destroy()
+        runCatching { recognizer?.destroy() }
         recognizer = null
-        tts?.stop()
-        tts?.shutdown()
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
         tts = null
     }
 

@@ -163,6 +163,87 @@ object ToolRegistry {
             riskLevel = RiskLevel.LOW,
             confirmationRequired = false,
             runtime = "local"
+        ),
+        RegisteredToolSpec(
+            name = "play_media_in_app",
+            description = "Search and play a song, artist, or playlist directly inside Spotify or default media app.",
+            integrationId = "spotify",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("query")
+        ),
+        RegisteredToolSpec(
+            name = "control_media_playback",
+            description = "Control active media playback (play, pause, next, previous) in the currently playing app.",
+            integrationId = "spotify",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("command")
+        ),
+        RegisteredToolSpec(
+            name = "search_youtube",
+            description = "Search directly inside the YouTube app.",
+            integrationId = "youtube",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("query")
+        ),
+        RegisteredToolSpec(
+            name = "search_web",
+            description = "Perform a web search directly via Android search intent.",
+            integrationId = "google-search",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("query")
+        ),
+        RegisteredToolSpec(
+            name = "navigate_to",
+            description = "Start turn-by-turn navigation directly inside Google Maps.",
+            integrationId = "google-maps",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("destination")
+        ),
+        RegisteredToolSpec(
+            name = "set_alarm",
+            description = "Create an alarm directly inside the Android Clock app.",
+            integrationId = "sys-alarm",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("hour", "minute")
+        ),
+        RegisteredToolSpec(
+            name = "add_calendar_event",
+            description = "Open a pre-filled event inside the user's Calendar app.",
+            integrationId = "google-calendar",
+            riskLevel = RiskLevel.MEDIUM,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("title")
+        ),
+        RegisteredToolSpec(
+            name = "open_dialer",
+            description = "Pre-fill a phone number in the Android dialer (never calls automatically).",
+            integrationId = "sms",
+            riskLevel = RiskLevel.MEDIUM,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("phoneNumber")
+        ),
+        RegisteredToolSpec(
+            name = "create_note_in_app",
+            description = "Create or send a note directly into Obsidian, Google Keep, Notion, or Share Sheet.",
+            integrationId = "obsidian",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("title", "content")
         )
     )
 

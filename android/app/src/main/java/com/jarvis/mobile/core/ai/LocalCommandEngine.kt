@@ -117,6 +117,107 @@ object LocalCommandEngine {
             )
         }
 
+        // Media playback controls (inside whichever media app is active)
+        if (lower.contains("pause music") || lower.contains("pause song") || lower.contains("παύση μουσικής") || lower.contains("σταμάτα τη μουσική")) {
+            return LocalCommandMatch("control_media_playback", mapOf("command" to "pause"), "Pause active media playback")
+        }
+        if (lower.contains("resume music") || lower.contains("resume song") || lower.contains("συνέχισε τη μουσική")) {
+            return LocalCommandMatch("control_media_playback", mapOf("command" to "play"), "Resume media playback")
+        }
+        if (lower.contains("next song") || lower.contains("next track") || lower.contains("skip song") || lower.contains("επόμενο τραγούδι")) {
+            return LocalCommandMatch("control_media_playback", mapOf("command" to "next"), "Skip to next track")
+        }
+        if (lower.contains("previous song") || lower.contains("previous track") || lower.contains("προηγούμενο τραγούδι")) {
+            return LocalCommandMatch("control_media_playback", mapOf("command" to "previous"), "Go to previous track")
+        }
+
+        // Play music inside Spotify / media app
+        val playMatch = Regex("""^(?:play|βάλε|βαλε)\s+(.+?)(?:\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική))?\.?$""", RegexOption.IGNORE_CASE).find(text)
+        if (playMatch != null) {
+            val query = playMatch.groupValues[1].trim()
+            if (query.isNotEmpty()) {
+                val pkg = if (lower.contains("youtube music")) "com.google.android.apps.youtube.music" else "com.spotify.music"
+                return LocalCommandMatch(
+                    toolName = "play_media_in_app",
+                    input = mapOf("query" to query, "packageName" to pkg),
+                    summary = "Play \"$query\" in media app"
+                )
+            }
+        }
+
+        // Search directly inside YouTube
+        val ytMatch = Regex("""(?:search\s+youtube\s+(?:for\s+)?|youtube\s+search\s+|ψάξε\s+στο\s+youtube\s+)(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (ytMatch != null) {
+            val query = ytMatch.groupValues[1].trim()
+            return LocalCommandMatch("search_youtube", mapOf("query" to query), "Search YouTube for \"$query\"")
+        }
+
+        // Navigate directly inside Google Maps
+        val navMatch = Regex("""(?:navigate to|directions to|take me to|οδήγησε με (?:στο|στη|στην|στον)|πλοήγηση (?:στο|στη|στην|στον))\s+(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (navMatch != null) {
+            val dest = navMatch.groupValues[1].trim()
+            return LocalCommandMatch("navigate_to", mapOf("destination" to dest), "Navigate to $dest in Maps")
+        }
+
+        // Set real alarm in Clock app
+        if (lower.contains("alarm") || lower.contains("ξυπνητήρι") || lower.contains("ξυπνητηρι")) {
+            val timeMatch = Regex("""(\d{1,2}):(\d{2})""").find(text)
+            if (timeMatch != null) {
+                val hour = timeMatch.groupValues[1]
+                val minute = timeMatch.groupValues[2]
+                return LocalCommandMatch(
+                    toolName = "set_alarm",
+                    input = mapOf("hour" to hour, "minute" to minute, "label" to "JARVIS Alarm"),
+                    summary = "Set alarm for $hour:$minute"
+                )
+            }
+        }
+
+        // Calendar event draft
+        val calMatch = Regex("""(?:add calendar event|create calendar event|schedule meeting|φτιάξε εκδήλωση|νέα εκδήλωση)\s+(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (calMatch != null) {
+            val title = calMatch.groupValues[1].trim()
+            return LocalCommandMatch("add_calendar_event", mapOf("title" to title), "Add calendar event: $title")
+        }
+
+        // Pre-fill dialer (never auto-calls)
+        val callMatch = Regex("""^(?:call|dial|κάλεσε|καλεσε)\s+([0-9+\-\s]{5,20})""", RegexOption.IGNORE_CASE).find(text)
+        if (callMatch != null) {
+            val num = callMatch.groupValues[1].trim()
+            return LocalCommandMatch("open_dialer", mapOf("phoneNumber" to num), "Open dialer for $num")
+        }
+
+        // Create note directly inside Obsidian / Keep / Notion
+        val noteMatch = Regex("""(?:create note in|new note in|add note in|σημείωση στο)\s+(obsidian|keep|notion|todoist|slack)\s*[:\-]?\s*(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (noteMatch != null) {
+            val targetApp = noteMatch.groupValues[1].trim()
+            val content = noteMatch.groupValues[2].trim()
+            return LocalCommandMatch(
+                toolName = "create_note_in_app",
+                input = mapOf("app" to targetApp, "title" to content.take(40), "content" to content),
+                summary = "Create note in $targetApp"
+            )
+        }
+
+        // WhatsApp / Telegram / SMS pre-filled draft (requires explicit confirmation)
+        val msgMatch = Regex("""(?:send|draft|prepare|στείλε|στειλε)\s+(?:a\s+)?(?:message\s+(?:on|via|to)\s+)?(whatsapp|telegram|sms)\s*[:\-]?\s*(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (msgMatch != null) {
+            val channel = msgMatch.groupValues[1].lowercase()
+            val body = msgMatch.groupValues[2].trim()
+            return LocalCommandMatch(
+                toolName = "prepare_message_draft",
+                input = mapOf("channel" to channel, "recipient" to "", "body" to body),
+                summary = "Prepare $channel message draft (requires approval)"
+            )
+        }
+
+        // Google / web search intent
+        val webMatch = Regex("""^(?:search google for|google|search the web for|ψάξε στο google)\s+(.+)""", RegexOption.IGNORE_CASE).find(text)
+        if (webMatch != null) {
+            val query = webMatch.groupValues[1].trim()
+            return LocalCommandMatch("search_web", mapOf("query" to query), "Search the web for \"$query\"")
+        }
+
         // Open known apps
         val openMatch = Regex("""^(?:open|launch|άνοιξε|ανοιξε)\s+(.+?)\.?$""", RegexOption.IGNORE_CASE).find(text)
         if (openMatch != null) {

@@ -190,11 +190,62 @@ class AppContainer(private val appContext: Context) {
             val recipient = input["recipient"].orEmpty()
             val subject = input["subject"].orEmpty().ifBlank { "Message from JARVIS" }
             val body = input["body"].orEmpty()
-            if (channel == "email") {
-                HandlerOutput(androidController.openEmailDraft(recipient, subject, body).getOrThrow())
-            } else {
-                HandlerOutput(androidController.shareText(body, subject).getOrThrow())
+            HandlerOutput(androidController.openMessageDraft(channel, recipient, body, subject).getOrThrow())
+        }
+
+        engine.registerHandler("play_media_in_app") { input ->
+            val query = input["query"].orEmpty()
+            val pkg = input["packageName"].orEmpty().ifBlank { "com.spotify.music" }
+            HandlerOutput(androidController.playMediaInApp(query, pkg).getOrThrow())
+        }
+
+        engine.registerHandler("control_media_playback") { input ->
+            val cmd = input["command"].orEmpty().ifBlank { "play_pause" }
+            HandlerOutput(androidController.controlMediaPlayback(cmd).getOrThrow())
+        }
+
+        engine.registerHandler("search_youtube") { input ->
+            HandlerOutput(androidController.searchYouTube(input["query"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("search_web") { input ->
+            HandlerOutput(androidController.searchWeb(input["query"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("navigate_to") { input ->
+            HandlerOutput(androidController.openNavigation(input["destination"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("set_alarm") { input ->
+            val hour = input["hour"]?.toIntOrNull() ?: 8
+            val minute = input["minute"]?.toIntOrNull() ?: 0
+            val label = input["label"].orEmpty().ifBlank { "JARVIS Alarm" }
+            HandlerOutput(androidController.setAlarm(hour, minute, label).getOrThrow())
+        }
+
+        engine.registerHandler("add_calendar_event") { input ->
+            val title = input["title"].orEmpty().ifBlank { "JARVIS Event" }
+            val desc = input["description"].orEmpty()
+            HandlerOutput(androidController.openCalendarDraft(title, desc).getOrThrow())
+        }
+
+        engine.registerHandler("open_dialer") { input ->
+            HandlerOutput(androidController.openDialer(input["phoneNumber"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("create_note_in_app") { input ->
+            val app = input["app"].orEmpty().lowercase()
+            val pkg = when {
+                app.contains("obsidian") -> "md.obsidian"
+                app.contains("keep") -> "com.google.android.keep"
+                app.contains("notion") -> "notion.id"
+                app.contains("todoist") -> "com.todoist"
+                app.contains("slack") -> "com.Slack"
+                else -> null
             }
+            val title = input["title"].orEmpty().ifBlank { "JARVIS Note" }
+            val content = input["content"].orEmpty()
+            HandlerOutput(androidController.sendNoteToApp(pkg, title, content).getOrThrow())
         }
 
         engine.registerHandler("stop_all_agents") {

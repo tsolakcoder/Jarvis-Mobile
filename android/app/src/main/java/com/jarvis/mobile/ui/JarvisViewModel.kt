@@ -26,6 +26,7 @@ import com.jarvis.mobile.core.model.TimerItem
 import com.jarvis.mobile.core.model.WorkflowConfig
 import com.jarvis.mobile.core.permissions.PermissionStatusItem
 import com.jarvis.mobile.core.security.SecureCredentialStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -218,67 +219,84 @@ class JarvisViewModel(private val container: AppContainer) : ViewModel() {
         if (text.isEmpty() || _uiState.value.busy) return
 
         activeCommandJob = viewModelScope.launch {
-            val online = container.isNetworkAvailable()
-            _uiState.update {
-                it.copy(
+            try {
+                val online = runCatching { container.isNetworkAvailable() }.getOrDefault(false)
+                _uiState.update {
+                    it.copy(
+                        online = online,
+                        busy = true,
+                        coreState = CoreState.THINKING,
+                        statusMessage = "Processing command…"
+                    )
+                }
+
+                runCatching {
+                    container.database.chatDao().insert(
+                        ChatMessageEntity(UUID.randomUUID().toString(), "user", SecureCredentialStore.redactSecrets(text), System.currentTimeMillis(), null, "ok")
+                    )
+                }
+
+                val st = _uiState.value
+                val result = container.orchestrator.process(
+                    userInput = text,
+                    localCommandMode = st.settings.localCommandMode,
                     online = online,
-                    busy = true,
-                    coreState = CoreState.THINKING,
-                    statusMessage = "Processing command…"
+                    model = st.settings.geminiModel,
+                    language = st.settings.language,
+                    responseLength = st.settings.responseLength,
+                    memoryContext = if (st.settings.memoryEnabled) st.memories.take(10).map { "${it.key}: ${it.value}" } else emptyList()
                 )
-            }
 
-            container.database.chatDao().insert(
-                ChatMessageEntity(UUID.randomUUID().toString(), "user", SecureCredentialStore.redactSecrets(text), System.currentTimeMillis(), null, "ok")
-            )
+                runCatching {
+                    container.database.chatDao().insert(
+                        ChatMessageEntity(
+                            id = UUID.randomUUID().toString(),
+                            role = "assistant",
+                            content = result.reply,
+                            timestamp = System.currentTimeMillis(),
+                            engine = result.engineUsed,
+                            status = if (result.success) "ok" else "error"
+                        )
+                    )
+                    container.database.activityDao().insert(
+                        ActivityEntity(
+                            id = UUID.randomUUID().toString(),
+                            timestamp = System.currentTimeMillis(),
+                            userCommand = SecureCredentialStore.redactSecrets(text),
+                            toolExecuted = result.toolExecuted,
+                            integrationUsed = result.integrationUsed,
+                            category = if (result.engineUsed == "local") "system" else "ai",
+                            status = if (result.success) "success" else "failed",
+                            result = SecureCredentialStore.redactSecrets(result.reply).take(240),
+                            durationMs = result.durationMs,
+                            errorDetails = result.errorDetails
+                        )
+                    )
+                }
 
-            val st = _uiState.value
-            val result = container.orchestrator.process(
-                userInput = text,
-                localCommandMode = st.settings.localCommandMode,
-                online = online,
-                model = st.settings.geminiModel,
-                language = st.settings.language,
-                responseLength = st.settings.responseLength,
-                memoryContext = if (st.settings.memoryEnabled) st.memories.take(10).map { "${it.key}: ${it.value}" } else emptyList()
-            )
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        coreState = if (result.success) CoreState.SUCCESS else CoreState.ERROR,
+                        statusMessage = result.reply.take(80)
+                    )
+                }
 
-            container.database.chatDao().insert(
-                ChatMessageEntity(
-                    id = UUID.randomUUID().toString(),
-                    role = "assistant",
-                    content = result.reply,
-                    timestamp = System.currentTimeMillis(),
-                    engine = result.engineUsed,
-                    status = if (result.success) "ok" else "error"
-                )
-            )
-
-            container.database.activityDao().insert(
-                ActivityEntity(
-                    id = UUID.randomUUID().toString(),
-                    timestamp = System.currentTimeMillis(),
-                    userCommand = SecureCredentialStore.redactSecrets(text),
-                    toolExecuted = result.toolExecuted,
-                    integrationUsed = result.integrationUsed,
-                    category = if (result.engineUsed == "local") "system" else "ai",
-                    status = if (result.success) "success" else "failed",
-                    result = SecureCredentialStore.redactSecrets(result.reply).take(240),
-                    durationMs = result.durationMs,
-                    errorDetails = result.errorDetails
-                )
-            )
-
-            _uiState.update {
-                it.copy(
-                    busy = false,
-                    coreState = if (result.success) CoreState.SUCCESS else CoreState.ERROR,
-                    statusMessage = result.reply.take(80)
-                )
-            }
-
-            if (st.settings.autoSpeakResponses && result.success) {
-                container.voiceEngine.speak(result.reply, st.settings.spokenLanguage)
+                if (st.settings.autoSpeakResponses && result.success) {
+                    container.voiceEngine.speak(result.reply, st.settings.spokenLanguage)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val msg = "Something went wrong: ${e.message ?: e::class.simpleName ?: "unexpected error"}"
+                _uiState.update {
+                    it.copy(busy = false, coreState = CoreState.ERROR, statusMessage = msg.take(100))
+                }
+                runCatching {
+                    container.database.chatDao().insert(
+                        ChatMessageEntity(UUID.randomUUID().toString(), "assistant", msg, System.currentTimeMillis(), "local", "error")
+                    )
+                }
             }
 
             delay(1500L)

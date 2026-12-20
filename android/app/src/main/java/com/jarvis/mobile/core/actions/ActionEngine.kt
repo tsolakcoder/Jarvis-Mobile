@@ -190,8 +190,8 @@ class ActionEngine(
 
     companion object {
         private val ALLOWED_SCHEMES = setOf(
-            "https", "http", "mailto", "tel", "sms", "spotify",
-            "whatsapp", "tg", "discord", "geo", "obsidian",
+            "https", "http", "mailto", "tel", "sms", "smsto", "spotify",
+            "whatsapp", "tg", "discord", "geo", "google.navigation", "obsidian",
             "todoist", "slack", "zoommtg", "vnd.youtube"
         )
 

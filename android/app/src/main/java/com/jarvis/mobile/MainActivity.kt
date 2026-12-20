@@ -100,11 +100,17 @@ class MainActivity : FragmentActivity() {
                         JarvisAppRoot(
                             viewModel = viewModel,
                             onRequestMicrophone = {
-                                recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (app.container.permissionManager.isGranted(Manifest.permission.RECORD_AUDIO)) {
+                                    app.container.voiceEngine.startListening(
+                                        languageTag = uiState.settings.spokenLanguage
+                                    )
+                                } else {
+                                    runCatching { recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                                }
                             },
                             onRequestNotifications = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    runCatching { notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                                 }
                             }
                         )
@@ -115,7 +121,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        (application as JarvisApplication).container.voiceEngine.release()
+        if (isFinishing) {
+            (application as JarvisApplication).container.voiceEngine.release()
+        }
         super.onDestroy()
     }
 
@@ -147,6 +155,6 @@ class MainActivity : FragmentActivity() {
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
             .build()
-        prompt.authenticate(info)
+        runCatching { prompt.authenticate(info) }.onFailure { lockedByBiometric = false }
     }
 }

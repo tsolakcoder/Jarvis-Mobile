@@ -30,12 +30,18 @@ class AndroidController(private val context: Context) {
 
     fun launchApp(packageName: String?, fallbackUrl: String? = null): Result<String> {
         if (!packageName.isNullOrBlank()) {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                return Result.success("Opened app ($packageName).")
+            val nativeResult = runCatching {
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launchIntent)
+                    "Opened app ($packageName)."
+                } else {
+                    null
+                }
             }
+            val openedMsg = nativeResult.getOrNull()
+            if (openedMsg != null) return Result.success(openedMsg)
         }
         if (!fallbackUrl.isNullOrBlank()) {
             return openUrl(fallbackUrl)
@@ -168,6 +174,153 @@ class AndroidController(private val context: Context) {
         "Opened email composer draft."
     }
 
-    fun openNavigation(destination: String): Result<String> =
-        openUrl("geo:0,0?q=${Uri.encode(destination)}")
+    fun openNavigation(destination: String): Result<String> {
+        val navResult = runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(destination)}")).apply {
+                setPackage("com.google.android.apps.maps")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            "Started navigation in Google Maps to $destination."
+        }
+        return navResult.recoverCatching {
+            openUrl("geo:0,0?q=${Uri.encode(destination)}").getOrThrow()
+        }
+    }
+
+    fun playMediaInApp(query: String, preferredPackage: String? = "com.spotify.music"): Result<String> {
+        val clean = query.trim()
+        val mediaIntentResult = runCatching {
+            val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                putExtra(android.app.SearchManager.QUERY, clean)
+                putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                if (!preferredPackage.isNullOrBlank() && isPackageInstalled(preferredPackage)) {
+                    setPackage(preferredPackage)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            "Searching and playing \"$clean\" inside ${preferredPackage ?: "media app"}."
+        }
+        if (mediaIntentResult.isSuccess) return mediaIntentResult
+
+        return if (preferredPackage == "com.spotify.music" && isPackageInstalled("com.spotify.music")) {
+            openUrl("spotify:search:${Uri.encode(clean)}")
+        } else {
+            openUrl("https://open.spotify.com/search/${Uri.encode(clean)}")
+        }
+    }
+
+    fun controlMediaPlayback(command: String): Result<String> = runCatching {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val keyCode = when (command.lowercase()) {
+            "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "prev" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+        "Sent media control command: $command."
+    }
+
+    fun searchYouTube(query: String): Result<String> {
+        val clean = query.trim()
+        val ytResult = runCatching {
+            val intent = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage("com.google.android.youtube")
+                putExtra(android.app.SearchManager.QUERY, clean)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            "Searching YouTube for \"$clean\"."
+        }
+        return ytResult.recoverCatching {
+            openUrl("https://www.youtube.com/results?search_query=${Uri.encode(clean)}").getOrThrow()
+        }
+    }
+
+    fun searchWeb(query: String): Result<String> {
+        val clean = query.trim()
+        val res = runCatching {
+            val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                putExtra(android.app.SearchManager.QUERY, clean)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            "Opened web search for \"$clean\"."
+        }
+        return res.recoverCatching {
+            openUrl("https://www.google.com/search?q=${Uri.encode(clean)}").getOrThrow()
+        }
+    }
+
+    fun setAlarm(hour: Int, minute: Int, label: String = "JARVIS Alarm"): Result<String> = runCatching {
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
+            putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "JARVIS Alarm" })
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        "Opened Clock alarm setup for %02d:%02d (%s).".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59), label)
+    }
+
+    fun openDialer(phoneNumber: String): Result<String> = runCatching {
+        val sanitized = phoneNumber.replace(Regex("""[^0-9+#*]"""), "")
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$sanitized")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        "Opened phone dialer with $sanitized (tap Call to confirm)."
+    }
+
+    fun openMessageDraft(channel: String, recipient: String, body: String, subject: String = "Message from JARVIS"): Result<String> {
+        return when (channel.lowercase()) {
+            "email", "gmail" -> openEmailDraft(recipient, subject, body)
+            "whatsapp" -> {
+                val cleanNum = recipient.replace(Regex("""[^0-9]"""), "")
+                val url = if (cleanNum.isNotEmpty()) {
+                    "https://wa.me/$cleanNum?text=${Uri.encode(body)}"
+                } else {
+                    "https://api.whatsapp.com/send?text=${Uri.encode(body)}"
+                }
+                openUrl(url)
+            }
+            "telegram" -> openUrl("https://t.me/share/url?url=&text=${Uri.encode(body)}")
+            "sms" -> runCatching {
+                val uri = Uri.parse("smsto:${Uri.encode(recipient)}")
+                val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
+                    putExtra("sms_body", body)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                "Opened SMS draft composer."
+            }
+            else -> shareText(body, subject)
+        }
+    }
+
+    fun sendNoteToApp(appPackage: String?, title: String, content: String): Result<String> {
+        if (appPackage == "md.obsidian" && isPackageInstalled("md.obsidian")) {
+            val res = openUrl("obsidian://new?name=${Uri.encode(title)}&content=${Uri.encode(content)}")
+            if (res.isSuccess) return res
+        }
+        val targeted = if (!appPackage.isNullOrBlank() && isPackageInstalled(appPackage)) {
+            runCatching {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(appPackage)
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    putExtra(Intent.EXTRA_TEXT, content)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                "Sent note draft \"$title\" to $appPackage."
+            }
+        } else null
+        return targeted ?: shareText("$title\n\n$content", title)
+    }
 }

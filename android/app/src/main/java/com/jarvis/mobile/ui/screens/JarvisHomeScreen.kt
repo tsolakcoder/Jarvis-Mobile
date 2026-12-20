@@ -48,10 +48,12 @@ import java.util.Date
 import java.util.Locale
 
 private val QUICK_ACTIONS = listOf(
-    "Open app" to "Open Spotify",
-    "Search web" to "Wikipedia robotics",
+    "Play music" to "Play synthwave on Spotify",
+    "YouTube search" to "Search YouTube for robotics",
+    "Navigate" to "Navigate to Athens",
+    "Set alarm" to "Set an alarm for 07:30",
+    "Pause music" to "Pause music",
     "Battery" to "Show battery level",
-    "Reminder" to "Remind me to review notes",
     "Email draft" to "Draft an email",
     "Focus mode" to "Start focus mode"
 )
