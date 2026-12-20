@@ -28,7 +28,8 @@ object LocalCommandEngine {
         }
 
         // Camera
-        if (Regex("""\b(open|launch|άνοιξε|ανοιξε)\b.*\b(camera|κάμερα|καμερα)\b""").containsMatchIn(lower)) {
+        val hasOpenVerb = listOf("open", "launch", "άνοιξε", "ανοιξε").any { lower.contains(it) }
+        if (hasOpenVerb && listOf("camera", "κάμερα", "καμερα").any { lower.contains(it) }) {
             return LocalCommandMatch(
                 toolName = "open_camera",
                 input = emptyMap(),
@@ -37,7 +38,7 @@ object LocalCommandEngine {
         }
 
         // Calculator
-        if (Regex("""\b(open|launch|άνοιξε|ανοιξε)\b.*\b(calculator|αριθμομηχανή|αριθμομηχανη|κομπιουτεράκι)\b""").containsMatchIn(lower)) {
+        if (hasOpenVerb && listOf("calculator", "αριθμομηχανή", "αριθμομηχανη", "κομπιουτεράκι").any { lower.contains(it) }) {
             return LocalCommandMatch(
                 toolName = "open_calculator",
                 input = emptyMap(),
@@ -52,7 +53,7 @@ object LocalCommandEngine {
         if (lower.contains("bluetooth settings") || lower.contains("ρυθμίσεις bluetooth")) {
             return LocalCommandMatch("open_settings", mapOf("section" to "bluetooth"), "Open Bluetooth settings")
         }
-        if (Regex("""\b(open|άνοιξε|ανοιξε)\b.*\b(settings|ρυθμίσεις|ρυθμισεις)\b""").containsMatchIn(lower)) {
+        if (hasOpenVerb && listOf("settings", "ρυθμίσεις", "ρυθμισεις").any { lower.contains(it) }) {
             return LocalCommandMatch("open_settings", mapOf("section" to "main"), "Open Android settings")
         }
 
