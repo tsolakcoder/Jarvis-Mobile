@@ -1,0 +1,172 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #05080F;
+  --bg-surface: #101722;
+  --bg-surface-elevated: #151F2E;
+  --border-hairline: rgba(132, 146, 166, 0.16);
+  --border-strong: rgba(0, 217, 255, 0.34);
+  --accent-primary: #00D9FF;
+  --accent-secondary: #0077FF;
+  --text-primary: #F1F7FF;
+  --text-muted: #8492A6;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+  --color-error: #EF4444;
+  --core-glow: rgba(0, 217, 255, 0.28);
+  --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+html.light {
+  --bg-canvas: #F3F6FB;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #E9EFF7;
+  --border-hairline: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(0, 119, 255, 0.35);
+  --text-primary: #0B1220;
+  --text-muted: #52627A;
+  --core-glow: rgba(0, 119, 255, 0.18);
+}
+
+html[data-accent="cobalt"] {
+  --accent-primary: #38BDF8;
+  --accent-secondary: #2563EB;
+  --core-glow: rgba(56, 189, 248, 0.28);
+}
+
+html[data-accent="emerald"] {
+  --accent-primary: #10B981;
+  --accent-secondary: #0EA5E9;
+  --core-glow: rgba(16, 185, 129, 0.26);
+}
+
+html[data-accent="amber"] {
+  --accent-primary: #F59E0B;
+  --accent-secondary: #0077FF;
+  --core-glow: rgba(245, 158, 11, 0.24);
+}
+
+@layer base {
+  html, body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    min-height: 100%;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.surface-card {
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(12px);
+}
+
+.surface-elevated {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-hairline);
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(132, 146, 166, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 217, 255, 0.4);
+}
+
+/* AI Core Animations (compositor-only: transform & opacity) */
+@keyframes jarvis-spin-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes jarvis-spin-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes jarvis-pulse-idle {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.045); opacity: 1; }
+}
+
+@keyframes jarvis-pulse-exec {
+  0%, 100% { transform: scale(0.97); opacity: 0.85; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes jarvis-ripple {
+  0% { transform: scale(0.84); opacity: 0.75; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+
+@keyframes jarvis-wave {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+.core-spin-slow { animation: jarvis-spin-cw 28s linear infinite; transform-origin: center; }
+.core-spin-mid { animation: jarvis-spin-ccw 14s linear infinite; transform-origin: center; }
+.core-spin-fast { animation: jarvis-spin-cw 4.5s linear infinite; transform-origin: center; }
+.core-spin-fast-ccw { animation: jarvis-spin-ccw 3.2s linear infinite; transform-origin: center; }
+.core-pulse-idle { animation: jarvis-pulse-idle 4.2s ease-in-out infinite; transform-origin: center; }
+.core-pulse-exec { animation: jarvis-pulse-exec 1.15s ease-in-out infinite; transform-origin: center; }
+.core-ripple { animation: jarvis-ripple 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite; transform-origin: center; }
+
+/* Respect Reduced Motion both from OS and in-app toggle */
+@media (prefers-reduced-motion: reduce) {
+  .core-spin-slow,
+  .core-spin-mid,
+  .core-spin-fast,
+  .core-spin-fast-ccw,
+  .core-pulse-idle,
+  .core-pulse-exec,
+  .core-ripple,
+  .wave-bar {
+    animation: none !important;
+  }
+}
+
+html.reduced-motion .core-spin-slow,
+html.reduced-motion .core-spin-mid,
+html.reduced-motion .core-spin-fast,
+html.reduced-motion .core-spin-fast-ccw,
+html.reduced-motion .core-pulse-idle,
+html.reduced-motion .core-pulse-exec,
+html.reduced-motion .core-ripple,
+html.reduced-motion .wave-bar {
+  animation: none !important;
+}
+
+html.reduced-motion * {
+  transition-duration: 0.01ms !important;
+}
+
+/* Mobile safe area spacing */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

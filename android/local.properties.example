@@ -1,0 +1,7 @@
+# Copy this file to local.properties (do not commit local.properties).
+# Android Studio fills sdk.dir automatically when you open the project.
+sdk.dir=/path/to/Android/Sdk
+
+# Optional: URL of your secure JARVIS backend proxy for Gemini API & OAuth token exchange.
+# Never embed GEMINI_API_KEY directly in the Android APK.
+JARVIS_BACKEND_URL=https://your-jarvis-backend.example.com

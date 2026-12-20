@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">JARVIS Mobile</string>
+    <string name="nav_jarvis">JARVIS</string>
+    <string name="nav_agents">Agents</string>
+    <string name="nav_integrations">Συνδέσεις</string>
+    <string name="nav_activity">Δραστηριότητα</string>
+    <string name="nav_settings">Ρυθμίσεις</string>
+    <string name="input_placeholder">Ρωτήστε τον JARVIS ή δώστε εντολή…</string>
+    <string name="status_online">Συνδεδεμένο</string>
+    <string name="status_offline">Εκτός σύνδεσης · Τοπική λειτουργία</string>
+    <string name="confirm_action_title">Επιβεβαίωση ενέργειας</string>
+    <string name="approve">Έγκριση</string>
+    <string name="cancel">Ακύρωση</string>
+</resources>

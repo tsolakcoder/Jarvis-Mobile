@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">JARVIS Mobile</string>
+    <string name="nav_jarvis">JARVIS</string>
+    <string name="nav_agents">Agents</string>
+    <string name="nav_integrations">Integrations</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_settings">Settings</string>
+    <string name="input_placeholder">Ask JARVIS or issue a command…</string>
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline · Local mode</string>
+    <string name="confirm_action_title">Confirm action</string>
+    <string name="approve">Approve</string>
+    <string name="cancel">Cancel</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS Mobile",
+  "description": "Hybrid local and cloud personal AI assistant with voice control, 110+ integration catalog, action engine, agents, workflows, and Android module architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
