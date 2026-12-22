@@ -15,12 +15,23 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+data class ToolCallSpec(
+    val name: String,
+    val args: Map<String, String> = emptyMap()
+)
+
 data class GeminiResponse(
     val text: String,
     val sources: List<ChatSource> = emptyList(),
     val suggestedToolName: String? = null,
-    val suggestedToolInput: Map<String, String> = emptyMap()
-)
+    val suggestedToolInput: Map<String, String> = emptyMap(),
+    val toolCalls: List<ToolCallSpec> = emptyList()
+) {
+    val allToolCalls: List<ToolCallSpec>
+        get() = if (toolCalls.isNotEmpty()) toolCalls
+        else if (suggestedToolName != null) listOf(ToolCallSpec(suggestedToolName, suggestedToolInput))
+        else emptyList()
+}
 
 /**
  * Calls your secure backend proxy (/api/gemini/chat) instead of embedding GEMINI_API_KEY in the APK.
@@ -76,12 +87,21 @@ class GeminiClient(
                     val title = obj["title"]?.jsonPrimitive?.content ?: url
                     ChatSource(url, title)
                 }
+                val parsedCalls = mutableListOf<ToolCallSpec>()
+                root["toolCalls"]?.jsonArray?.forEach { elem ->
+                    val obj = elem.jsonObject
+                    val n = obj["name"]?.jsonPrimitive?.content ?: return@forEach
+                    val a = obj["args"]?.jsonObject?.entries?.associate {
+                        it.key to it.value.jsonPrimitive.content
+                    }.orEmpty()
+                    parsedCalls.add(ToolCallSpec(n, a))
+                }
                 val toolObj = root["toolCall"]?.jsonObject
                 val toolName = toolObj?.get("name")?.jsonPrimitive?.content
                 val toolArgs = toolObj?.get("args")?.jsonObject?.entries?.associate {
                     it.key to it.value.jsonPrimitive.content
                 }.orEmpty()
-                GeminiResponse(text, sources, toolName, toolArgs)
+                GeminiResponse(text, sources, toolName, toolArgs, parsedCalls)
             }
         }
     }

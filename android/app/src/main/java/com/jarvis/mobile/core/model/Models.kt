@@ -256,7 +256,7 @@ data class JarvisSettings(
     val theme: String = "dark",
     val accentColor: AccentOption = AccentOption.CYAN,
     val reducedMotion: Boolean = false,
-    val geminiModel: String = "gemini-2.5-flash",
+    val geminiModel: String = "gemini-helium",
     val responseLength: String = "balanced",
     val localCommandMode: Boolean = true,
     val voiceRate: Float = 1.0f,

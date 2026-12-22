@@ -93,7 +93,9 @@ fun JarvisAppRoot(
                         onClearMemories = viewModel::clearAllMemories,
                         onClearChat = viewModel::clearChatHistory,
                         onRequestMicrophone = onRequestMicrophone,
-                        onRequestNotifications = onRequestNotifications
+                        onRequestNotifications = onRequestNotifications,
+                        onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+                        onToggleDeviceControlPaused = viewModel::toggleDeviceControlPaused
                     )
                 }
             }

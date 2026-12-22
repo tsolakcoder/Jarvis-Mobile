@@ -14,8 +14,46 @@ object LocalCommandEngine {
 
     private val timerRegex = Regex("""(\d+(?:\.\d+)?)\s*(minute|minutes|min|mins|λεπτά|λεπτό|λεπτα|second|seconds|sec|secs|δευτερόλεπτα)""", RegexOption.IGNORE_CASE)
 
+    private fun normalizeConversational(raw: String): String {
+        var s = raw.trim()
+            .trimEnd('.', '!', '?', ',')
+            .trim()
+        // Strip leading wake words and polite prefixes repeatedly
+        val prefixRegex = Regex(
+            """^(?:hey|hi|ok|okay|yo)?\s*(?:jarvis|τζαρβις|τζάρβις)[,:\s]+|^(?:please|can you|could you|would you|will you|i want you to|i need you to|μπορείς να|μπορεις να|παρακαλώ|παρακαλω)\s+""",
+            RegexOption.IGNORE_CASE
+        )
+        repeat(3) {
+            val next = prefixRegex.replace(s, "").trim()
+            if (next == s) return@repeat
+            s = next
+        }
+        // Strip trailing polite suffixes
+        val suffixRegex = Regex("""\s+(?:please|for me|right now|now|παρακαλώ|παρακαλω)$""", RegexOption.IGNORE_CASE)
+        s = suffixRegex.replace(s, "").trim().trimEnd('.', '!', '?', ',')
+        return s
+    }
+
+    private fun cleanAppName(raw: String): String {
+        return raw.trim()
+            .replace(Regex("""^the\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(?:app|application|εφαρμογή|εφαρμογη)$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .trimEnd('.', '!', '?')
+    }
+
+    private fun cleanMediaQuery(raw: String): String {
+        return raw.trim()
+            .replace(Regex("""\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:my|the|a|τη|την|το)\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:playlist|λίστα)(?:\s+(?:called|named|titled|με\s+όνομα))?\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(?:playlist|λίστα)$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .trim('"', '\'', '“', '”', '.', '!', '?')
+    }
+
     fun parse(rawInput: String): LocalCommandMatch? {
-        val text = rawInput.trim()
+        val text = normalizeConversational(rawInput)
         val lower = text.lowercase()
 
         // Battery
@@ -28,7 +66,7 @@ object LocalCommandEngine {
         }
 
         // Camera
-        val hasOpenVerb = listOf("open", "launch", "άνοιξε", "ανοιξε").any { lower.contains(it) }
+        val hasOpenVerb = listOf("open", "launch", "start", "άνοιξε", "ανοιξε").any { lower.contains(it) }
         if (hasOpenVerb && listOf("camera", "κάμερα", "καμερα").any { lower.contains(it) }) {
             return LocalCommandMatch(
                 toolName = "open_camera",
@@ -53,15 +91,15 @@ object LocalCommandEngine {
         if (lower.contains("bluetooth settings") || lower.contains("ρυθμίσεις bluetooth")) {
             return LocalCommandMatch("open_settings", mapOf("section" to "bluetooth"), "Open Bluetooth settings")
         }
-        if (hasOpenVerb && listOf("settings", "ρυθμίσεις", "ρυθμισεις").any { lower.contains(it) }) {
+        if (hasOpenVerb && !lower.contains("quick settings") && listOf("settings", "ρυθμίσεις", "ρυθμισεις").any { lower.contains(it) }) {
             return LocalCommandMatch("open_settings", mapOf("section" to "main"), "Open Android settings")
         }
 
         // Volume controls
-        if (lower.contains("volume down") || lower.contains("turn the volume down") || lower.contains("χαμήλωσε") || lower.contains("χαμηλωσε")) {
+        if (listOf("volume down", "turn the volume down", "turn volume down", "turn down the volume", "turn down volume", "lower volume", "lower the volume", "decrease volume", "quieter", "χαμήλωσε", "χαμηλωσε").any { lower.contains(it) }) {
             return LocalCommandMatch("adjust_volume", mapOf("direction" to "down"), "Lower media volume")
         }
-        if (lower.contains("volume up") || lower.contains("turn the volume up") || lower.contains("δυνάμωσε") || lower.contains("δυναμωσε")) {
+        if (listOf("volume up", "turn the volume up", "turn volume up", "turn up the volume", "turn up volume", "raise volume", "raise the volume", "increase volume", "louder", "δυνάμωσε", "δυναμωσε").any { lower.contains(it) }) {
             return LocalCommandMatch("adjust_volume", mapOf("direction" to "up"), "Raise media volume")
         }
         if (lower.contains("mute") || lower.contains("σίγαση") || lower.contains("σιγαση")) {
@@ -131,15 +169,87 @@ object LocalCommandEngine {
             return LocalCommandMatch("control_media_playback", mapOf("command" to "previous"), "Go to previous track")
         }
 
+        // Save named playlist shortcut once ("save playlist Workout as https://open.spotify.com/playlist/...")
+        val savePlaylistMatch = Regex(
+            """^(?:save|remember|add|αποθήκευσε|θυμήσου)\s+(?:the\s+|my\s+)?(?:playlist|λίστα)\s+(.+?)\s+(?:as|=|:|ως)\s+(spotify:(?:playlist|album):[A-Za-z0-9]+|https?://open\.spotify\.com/(?:playlist|album)/[A-Za-z0-9]+(?:\?[^\s]*)?)$""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (savePlaylistMatch != null) {
+            val playlistName = cleanMediaQuery(savePlaylistMatch.groupValues[1])
+            val link = savePlaylistMatch.groupValues[2].trim()
+            if (playlistName.isNotEmpty()) {
+                return LocalCommandMatch(
+                    toolName = "save_memory",
+                    input = mapOf(
+                        "key" to "playlist:$playlistName",
+                        "value" to link,
+                        "category" to "FAVORITES"
+                    ),
+                    summary = "Save playlist shortcut \"$playlistName\""
+                )
+            }
+        }
+
+        // Direct Spotify playlist/album/track/artist link or URI
+        val spotifyLinkMatch = Regex("""(spotify:(?:playlist|album|track|artist):[A-Za-z0-9]+|https?://open\.spotify\.com/(?:playlist|album|track|artist)/[A-Za-z0-9]+(?:\?[^\s]*)?)""", RegexOption.IGNORE_CASE).find(text)
+        if (spotifyLinkMatch != null) {
+            val link = spotifyLinkMatch.groupValues[1]
+            val type = if (link.contains("playlist", ignoreCase = true)) "playlist" else "any"
+            return LocalCommandMatch(
+                toolName = "play_media_in_app",
+                input = mapOf("query" to link, "packageName" to "com.spotify.music", "mediaType" to type),
+                summary = "Open Spotify link directly"
+            )
+        }
+
+        // "Open Spotify and play ..."
+        val openAndPlayMatch = Regex(
+            """^(?:open|launch|start|άνοιξε|ανοιξε)\s+(?:the\s+)?(spotify|youtube music)(?:\s+app)?\s+(?:and|και)\s+(?:play|βάλε|βαλε)\s+(.+)$""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (openAndPlayMatch != null) {
+            val app = openAndPlayMatch.groupValues[1].lowercase()
+            val rawQuery = openAndPlayMatch.groupValues[2].trim()
+            val isPlaylist = rawQuery.contains("playlist", ignoreCase = true) || rawQuery.contains("λίστα", ignoreCase = true)
+            val query = cleanMediaQuery(rawQuery)
+            val pkg = if (app.contains("youtube")) "com.google.android.apps.youtube.music" else "com.spotify.music"
+            return LocalCommandMatch(
+                toolName = "play_media_in_app",
+                input = mapOf("query" to query, "packageName" to pkg, "mediaType" to if (isPlaylist) "playlist" else "any"),
+                summary = "Play ${if (isPlaylist) "playlist " else ""}\"$query\" in $app"
+            )
+        }
+
+        // Playlist requests: "open my workout playlist", "play the playlist Road Trip on Spotify"
+        val playlistExplicitMatch = Regex(
+            """^(?:play|open|launch|start|put on|βάλε|βαλε|άνοιξε|ανοιξε)\s+(?:my\s+|the\s+|a\s+|τη\s+|την\s+|το\s+)?(?:playlist|λίστα)(?:\s+(?:called|named|titled|με\s+όνομα))?\s+(.+?)(?:\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική))?\.?$""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        val playlistTrailingMatch = Regex(
+            """^(?:play|open|launch|start|put on|βάλε|βαλε|άνοιξε|ανοιξε)\s+(?:my\s+|the\s+|a\s+|τη\s+|την\s+|το\s+)?(.+?)\s+(?:playlist|λίστα)(?:\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική))?\.?$""",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        val matchedPlaylist = playlistExplicitMatch?.groupValues?.getOrNull(1)
+            ?: playlistTrailingMatch?.groupValues?.getOrNull(1)
+        if (!matchedPlaylist.isNullOrBlank()) {
+            val query = cleanMediaQuery(matchedPlaylist)
+            val pkg = if (lower.contains("youtube music")) "com.google.android.apps.youtube.music" else "com.spotify.music"
+            return LocalCommandMatch(
+                toolName = "play_media_in_app",
+                input = mapOf("query" to query, "packageName" to pkg, "mediaType" to "playlist"),
+                summary = "Play playlist \"$query\" in media app"
+            )
+        }
+
         // Play music inside Spotify / media app
-        val playMatch = Regex("""^(?:play|βάλε|βαλε)\s+(.+?)(?:\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική))?\.?$""", RegexOption.IGNORE_CASE).find(text)
+        val playMatch = Regex("""^(?:play|put on|βάλε|βαλε)\s+(.+?)(?:\s+(?:on|in|στο)\s+(?:spotify|youtube music|music|μουσική))?\.?$""", RegexOption.IGNORE_CASE).find(text)
         if (playMatch != null) {
-            val query = playMatch.groupValues[1].trim()
+            val query = cleanMediaQuery(playMatch.groupValues[1])
             if (query.isNotEmpty()) {
                 val pkg = if (lower.contains("youtube music")) "com.google.android.apps.youtube.music" else "com.spotify.music"
                 return LocalCommandMatch(
                     toolName = "play_media_in_app",
-                    input = mapOf("query" to query, "packageName" to pkg),
+                    input = mapOf("query" to query, "packageName" to pkg, "mediaType" to "any"),
                     summary = "Play \"$query\" in media app"
                 )
             }
@@ -211,6 +321,59 @@ object LocalCommandEngine {
             )
         }
 
+        // Accessibility Service global navigation actions
+        if (listOf("go home", "home screen", "αρχική οθόνη", "πήγαινε αρχική").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "home"), "Go to Home screen")
+        }
+        if (lower == "back" || listOf("go back", "press back", "tap back", "πήγαινε πίσω", "πάτα πίσω").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "back"), "Navigate back")
+        }
+        if (listOf("recent apps", "open recents", "show recents", "πρόσφατες εφαρμογές").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "recents"), "Open recent apps")
+        }
+        if (listOf("quick settings", "γρήγορες ρυθμίσεις").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "quick_settings"), "Open quick settings")
+        }
+        if (listOf("open notifications", "show notifications", "pull down notifications", "άνοιξε ειδοποιήσεις", "δείξε ειδοποιήσεις").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "notifications"), "Open notification shade")
+        }
+        if (listOf("take a screenshot", "take screenshot", "screenshot", "στιγμιότυπο οθόνης").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_global_action", mapOf("action" to "screenshot"), "Take screenshot")
+        }
+
+        // Accessibility Service scroll
+        if (listOf("scroll down", "swipe down", "κύλησε κάτω", "κατέβα").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_scroll", mapOf("direction" to "down"), "Scroll down")
+        }
+        if (listOf("scroll up", "swipe up", "κύλησε πάνω", "ανέβα").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_scroll", mapOf("direction" to "up"), "Scroll up")
+        }
+
+        // Accessibility Service read screen
+        if (listOf("read screen", "read the screen", "what's on my screen", "what is on my screen", "διάβασε την οθόνη").any { lower.contains(it) }) {
+            return LocalCommandMatch("ui_read_screen", emptyMap(), "Read visible text on screen")
+        }
+
+        // Accessibility Service tap/click button by text
+        val tapMatch = Regex("""^(?:tap|click|press|select|πάτησε|πατησε|πάτα|πατα)\s+(?:on\s+|the\s+)?(.+?)(?:\s+button)?$""", RegexOption.IGNORE_CASE).find(text)
+        if (tapMatch != null) {
+            val target = tapMatch.groupValues[1].trim().trim('"', '\'', '“', '”')
+            if (target.isNotEmpty()) {
+                return LocalCommandMatch("ui_tap_text", mapOf("target" to target), "Tap \"$target\"")
+            }
+        }
+
+        // Accessibility Service type text into active/search input
+        val typeMatch = Regex("""^(?:type|enter|write|input|γράψε|γραψε|πληκτρολόγησε)\s+(.+?)(?:\s+(?:into|in)\s+(?:the\s+)?(.+))?$""", RegexOption.IGNORE_CASE).find(text)
+        if (typeMatch != null) {
+            val value = typeMatch.groupValues[1].trim().trim('"', '\'', '“', '”')
+            val hint = typeMatch.groupValues[2].trim()
+            if (value.isNotEmpty()) {
+                val args = if (hint.isNotEmpty()) mapOf("text" to value, "hint" to hint) else mapOf("text" to value)
+                return LocalCommandMatch("ui_type_text", args, "Type \"$value\"")
+            }
+        }
+
         // Google / web search intent
         val webMatch = Regex("""^(?:search google for|google|search the web for|ψάξε στο google)\s+(.+)""", RegexOption.IGNORE_CASE).find(text)
         if (webMatch != null) {
@@ -218,10 +381,10 @@ object LocalCommandEngine {
             return LocalCommandMatch("search_web", mapOf("query" to query), "Search the web for \"$query\"")
         }
 
-        // Open known apps
-        val openMatch = Regex("""^(?:open|launch|άνοιξε|ανοιξε)\s+(.+?)\.?$""", RegexOption.IGNORE_CASE).find(text)
+        // Open known or installed apps
+        val openMatch = Regex("""^(?:open|launch|start|go to|άνοιξε|ανοιξε)\s+(.+?)\.?$""", RegexOption.IGNORE_CASE).find(text)
         if (openMatch != null) {
-            val appName = openMatch.groupValues[1].trim()
+            val appName = cleanAppName(openMatch.groupValues[1])
             if (appName.isNotEmpty() && appName.length <= 40) {
                 return LocalCommandMatch(
                     toolName = "open_app_or_url",
@@ -256,5 +419,67 @@ object LocalCommandEngine {
         }
 
         return null
+    }
+
+    /**
+     * Parses single or multi-step compound commands (English & Greek).
+     * Example: "Set a timer for 5 minutes, lower volume, and play my Workout playlist on Spotify"
+     * -> executes all 3 steps in sequence.
+     */
+    fun parseAll(rawInput: String): List<LocalCommandMatch> {
+        val cleaned = normalizeConversational(rawInput)
+        if (cleaned.isEmpty()) return emptyList()
+
+        // Preserve single intents that legitimately contain "and" / commas inside their payload
+        val isAtomicOpenAndPlay = Regex(
+            """^(?:open|launch|start|άνοιξε|ανοιξε)\s+(?:the\s+)?(spotify|youtube music)(?:\s+app)?\s+(?:and|και)\s+(?:play|βάλε|βαλε)\s+[^,;]+$""",
+            RegexOption.IGNORE_CASE
+        ).matches(cleaned)
+        if (isAtomicOpenAndPlay) {
+            return listOfNotNull(parse(cleaned))
+        }
+
+        val isAtomicMemoryOrMessage = Regex(
+            """^(?:save|remember|remind me to|draft|send|prepare|θυμήσου|θυμησου|αποθήκευσε|υπενθύμισε)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(cleaned) && !Regex(""",\s*(?:and\s+)?(?:open|play|set|start|check|turn|lower|raise|navigate|search|call|mute|tap|click|press|type|scroll)\b|;\s*|\s+(?:and\s+then|then)\s+""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
+        if (isAtomicMemoryOrMessage) {
+            return listOfNotNull(parse(cleaned))
+        }
+
+        val separator = Regex(
+            """\s*;\s*|\s*,\s*(?:and\s+then\s+|then\s+|and\s+|και\s+|μετά\s+)?|\s+(?:and\s+then|then|and|και\s+μετά|μετά|και)\s+""",
+            RegexOption.IGNORE_CASE
+        )
+        val parts = cleaned.split(separator)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        if (parts.size >= 2) {
+            // Re-merge adjacent "open spotify" + "play X" into a single atomic play_media_in_app step
+            val merged = mutableListOf<String>()
+            var i = 0
+            while (i < parts.size) {
+                val cur = parts[i]
+                val next = parts.getOrNull(i + 1)
+                if (next != null &&
+                    Regex("""^(?:open|launch|start|άνοιξε|ανοιξε)\s+(?:the\s+)?(spotify|youtube music)(?:\s+app)?$""", RegexOption.IGNORE_CASE).matches(cur) &&
+                    Regex("""^(?:play|put on|βάλε|βαλε)\s+""", RegexOption.IGNORE_CASE).containsMatchIn(next)
+                ) {
+                    merged.add("$cur and $next")
+                    i += 2
+                } else {
+                    merged.add(cur)
+                    i += 1
+                }
+            }
+
+            val parsedSteps = merged.mapNotNull { parse(it) }
+            if (parsedSteps.size >= 2 && parsedSteps.size == merged.size) {
+                return parsedSteps
+            }
+        }
+
+        return listOfNotNull(parse(cleaned))
     }
 }

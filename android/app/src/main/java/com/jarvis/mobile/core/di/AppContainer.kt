@@ -3,6 +3,7 @@ package com.jarvis.mobile.core.di
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.jarvis.mobile.core.accessibility.JarvisAccessibilityService
 import com.jarvis.mobile.core.actions.ActionEngine
 import com.jarvis.mobile.core.actions.HandlerOutput
 import com.jarvis.mobile.core.actions.PermissionCheckResult
@@ -21,6 +22,7 @@ import com.jarvis.mobile.core.voice.VoiceEngine
 import com.jarvis.mobile.integrations.IntegrationCatalog
 import com.jarvis.mobile.integrations.android.AndroidController
 import com.jarvis.mobile.integrations.research.PublicResearchClient
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -79,16 +81,23 @@ class AppContainer(private val appContext: Context) {
 
     private fun registerCoreHandlers(engine: ActionEngine) {
         engine.registerHandler("open_app_or_url") { input ->
-            val name = input["appName"].orEmpty().trim()
+            val rawName = input["appName"].orEmpty().trim()
+            val name = rawName
+                .replace(Regex("""^the\s+""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s+(?:app|application|εφαρμογή|εφαρμογη)$""", RegexOption.IGNORE_CASE), "")
+                .trim()
             val match = integrations.firstOrNull {
-                it.name.equals(name, ignoreCase = true) ||
-                    it.id.equals(name, ignoreCase = true) ||
-                    it.name.contains(name, ignoreCase = true)
-            }
+                it.name.equals(name, ignoreCase = true) || it.id.equals(name, ignoreCase = true)
+            } ?: integrations
+                .filter { it.name.contains(name, ignoreCase = true) || name.contains(it.name, ignoreCase = true) }
+                .maxByOrNull { it.name.length }
+
             val result = if (match != null) {
-                androidController.launchApp(match.packageName, match.website)
+                androidController.launchApp(match.packageName, match.website, match.deepLinkScheme)
             } else {
-                androidController.openUrl("https://www.google.com/search?q=${java.net.URLEncoder.encode(name, "UTF-8")}")
+                androidController.launchAppByLabel(name).recoverCatching {
+                    androidController.openUrl("https://www.google.com/search?q=${java.net.URLEncoder.encode(name, "UTF-8")}").getOrThrow()
+                }
             }
             result.fold(
                 onSuccess = { HandlerOutput(it, verified = true) },
@@ -194,9 +203,29 @@ class AppContainer(private val appContext: Context) {
         }
 
         engine.registerHandler("play_media_in_app") { input ->
-            val query = input["query"].orEmpty()
+            val query = input["query"].orEmpty().trim()
             val pkg = input["packageName"].orEmpty().ifBlank { "com.spotify.music" }
-            HandlerOutput(androidController.playMediaInApp(query, pkg).getOrThrow())
+            val mediaType = input["mediaType"].orEmpty().ifBlank { "any" }
+
+            // Check locally saved playlist shortcuts (saved with key "playlist:<name>")
+            val savedShortcut = if (!query.startsWith("spotify:", ignoreCase = true) &&
+                !query.startsWith("http", ignoreCase = true)
+            ) {
+                runCatching {
+                    val saved = database.memoryDao().observeAll().first()
+                        .filter { it.key.startsWith("playlist:", ignoreCase = true) }
+                    saved.firstOrNull {
+                        it.key.removePrefix("playlist:").trim().equals(query, ignoreCase = true)
+                    } ?: saved.firstOrNull {
+                        val name = it.key.removePrefix("playlist:").trim()
+                        name.isNotEmpty() && (name.contains(query, ignoreCase = true) || query.contains(name, ignoreCase = true))
+                    }
+                }.getOrNull()
+            } else null
+
+            val resolvedQuery = savedShortcut?.value ?: query
+            val resolvedType = if (savedShortcut != null) "playlist" else mediaType
+            HandlerOutput(androidController.playMediaInApp(resolvedQuery, pkg, resolvedType).getOrThrow())
         }
 
         engine.registerHandler("control_media_playback") { input ->
@@ -248,9 +277,30 @@ class AppContainer(private val appContext: Context) {
             HandlerOutput(androidController.sendNoteToApp(pkg, title, content).getOrThrow())
         }
 
+        engine.registerHandler("ui_tap_text") { input ->
+            HandlerOutput(JarvisAccessibilityService.tapByText(input["target"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("ui_type_text") { input ->
+            HandlerOutput(JarvisAccessibilityService.typeIntoInput(input["text"].orEmpty(), input["hint"]).getOrThrow())
+        }
+
+        engine.registerHandler("ui_scroll") { input ->
+            HandlerOutput(JarvisAccessibilityService.scroll(input["direction"].orEmpty().ifBlank { "down" }).getOrThrow())
+        }
+
+        engine.registerHandler("ui_global_action") { input ->
+            HandlerOutput(JarvisAccessibilityService.performGlobal(input["action"].orEmpty()).getOrThrow())
+        }
+
+        engine.registerHandler("ui_read_screen") {
+            HandlerOutput(JarvisAccessibilityService.readVisibleSummary().getOrThrow())
+        }
+
         engine.registerHandler("stop_all_agents") {
+            JarvisAccessibilityService.automationPaused = true
             onStopAllAgents?.invoke()
-            HandlerOutput("Stopped all active agents.")
+            HandlerOutput("Stopped all active agents and paused device control.")
         }
     }
 }

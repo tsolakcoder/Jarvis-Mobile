@@ -37,7 +37,9 @@ fun SettingsScreen(
     onClearMemories: () -> Unit,
     onClearChat: () -> Unit,
     onRequestMicrophone: () -> Unit,
-    onRequestNotifications: () -> Unit
+    onRequestNotifications: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onToggleDeviceControlPaused: (Boolean) -> Unit
 ) {
     val s = uiState.settings
 
@@ -125,6 +127,31 @@ fun SettingsScreen(
                             }) { Text("Allow") }
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            SettingsCard("Device Control (Accessibility)") {
+                val statusLabel = when {
+                    !uiState.accessibilityEnabled -> "Off (default)"
+                    uiState.deviceControlPaused -> "Enabled · Paused"
+                    else -> "Enabled · Ready"
+                }
+                Text("Status: $statusLabel", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Optional Android Accessibility helper for multi-step UI tasks (tap, type, scroll, Back/Home). Password fields, banking apps, and payment buttons stay blocked.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onOpenAccessibilitySettings) {
+                    Text(if (uiState.accessibilityEnabled) "Manage in Accessibility Settings" else "Open Accessibility Settings")
+                }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow("Pause device control (Emergency Stop)", uiState.deviceControlPaused) { paused ->
+                    onToggleDeviceControlPaused(paused)
                 }
             }
         }

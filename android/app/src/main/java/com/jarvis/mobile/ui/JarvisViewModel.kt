@@ -3,6 +3,7 @@ package com.jarvis.mobile.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.jarvis.mobile.core.accessibility.JarvisAccessibilityService
 import com.jarvis.mobile.core.agents.AgentScheduler
 import com.jarvis.mobile.core.database.ActivityEntity
 import com.jarvis.mobile.core.database.ChatMessageEntity
@@ -57,7 +58,9 @@ data class JarvisUiState(
     val pendingConfirmation: PendingConfirmation? = null,
     val audioLevel: Float = 0f,
     val partialTranscript: String = "",
-    val voiceError: String? = null
+    val voiceError: String? = null,
+    val accessibilityEnabled: Boolean = false,
+    val deviceControlPaused: Boolean = false
 )
 
 class JarvisViewModel(private val container: AppContainer) : ViewModel() {
@@ -109,6 +112,7 @@ class JarvisViewModel(private val container: AppContainer) : ViewModel() {
         observeDatabase()
         observeVoice()
         observePermissions()
+        observeAccessibility()
         startTimerTicker()
     }
 
@@ -194,6 +198,28 @@ class JarvisViewModel(private val container: AppContainer) : ViewModel() {
                 _uiState.update { it.copy(permissions = list) }
             }
         }
+    }
+
+    private fun observeAccessibility() {
+        viewModelScope.launch {
+            JarvisAccessibilityService.connected.collect { enabled ->
+                _uiState.update {
+                    it.copy(
+                        accessibilityEnabled = enabled,
+                        deviceControlPaused = JarvisAccessibilityService.automationPaused
+                    )
+                }
+            }
+        }
+    }
+
+    fun openAccessibilitySettings() {
+        container.androidController.openAccessibilitySettings()
+    }
+
+    fun toggleDeviceControlPaused(paused: Boolean) {
+        JarvisAccessibilityService.automationPaused = paused
+        _uiState.update { it.copy(deviceControlPaused = paused) }
     }
 
     private fun startTimerTicker() {
@@ -310,11 +336,17 @@ class JarvisViewModel(private val container: AppContainer) : ViewModel() {
 
     fun stopActiveGeneration() {
         activeCommandJob?.cancel()
+        JarvisAccessibilityService.automationPaused = true
         container.actionEngine.cancelAll()
         container.voiceEngine.stopListening()
         container.voiceEngine.stopSpeaking()
         _uiState.update {
-            it.copy(busy = false, coreState = CoreState.IDLE, statusMessage = "Stopped.")
+            it.copy(
+                busy = false,
+                deviceControlPaused = true,
+                coreState = CoreState.IDLE,
+                statusMessage = "Stopped."
+            )
         }
     }
 
@@ -370,8 +402,12 @@ class JarvisViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stopAllAgents() {
+        JarvisAccessibilityService.automationPaused = true
         _uiState.update { st ->
-            st.copy(agents = st.agents.map { it.copy(status = AgentStatus.STOPPED) })
+            st.copy(
+                deviceControlPaused = true,
+                agents = st.agents.map { it.copy(status = AgentStatus.STOPPED) }
+            )
         }
     }
 

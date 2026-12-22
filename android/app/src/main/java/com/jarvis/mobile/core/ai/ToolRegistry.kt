@@ -244,6 +244,50 @@ object ToolRegistry {
             confirmationRequired = false,
             runtime = "android",
             requiredParams = listOf("title", "content")
+        ),
+        RegisteredToolSpec(
+            name = "ui_tap_text",
+            description = "Tap a visible button or item by its text/label using the optional Accessibility Service.",
+            integrationId = "sys-app-launcher",
+            riskLevel = RiskLevel.MEDIUM,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("target")
+        ),
+        RegisteredToolSpec(
+            name = "ui_type_text",
+            description = "Type text into a non-password input or search box using the optional Accessibility Service.",
+            integrationId = "sys-app-launcher",
+            riskLevel = RiskLevel.MEDIUM,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("text")
+        ),
+        RegisteredToolSpec(
+            name = "ui_scroll",
+            description = "Scroll the active screen up or down using the optional Accessibility Service.",
+            integrationId = "sys-app-launcher",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("direction")
+        ),
+        RegisteredToolSpec(
+            name = "ui_global_action",
+            description = "Perform Home, Back, Recents, Notifications, Quick Settings, or Screenshot via Accessibility Service.",
+            integrationId = "sys-settings",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android",
+            requiredParams = listOf("action")
+        ),
+        RegisteredToolSpec(
+            name = "ui_read_screen",
+            description = "Read non-password visible text labels from the active screen via Accessibility Service.",
+            integrationId = "sys-app-launcher",
+            riskLevel = RiskLevel.LOW,
+            confirmationRequired = false,
+            runtime = "android"
         )
     )
 

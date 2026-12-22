@@ -11,4 +11,6 @@
     <string name="confirm_action_title">Confirm action</string>
     <string name="approve">Approve</string>
     <string name="cancel">Cancel</string>
+    <string name="accessibility_service_label">JARVIS Device Control (Optional)</string>
+    <string name="accessibility_service_description">Optional off-by-default helper that lets JARVIS perform user-requested taps, typing, scrolling, and Back/Home navigation across apps. Password fields, banking apps, and payment buttons are blocked for safety.</string>
 </resources>

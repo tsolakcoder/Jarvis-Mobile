@@ -6,6 +6,7 @@ import com.jarvis.mobile.core.model.ActionRequest
 import com.jarvis.mobile.core.model.ChatSource
 import com.jarvis.mobile.core.model.RiskLevel
 import com.jarvis.mobile.core.model.TaskPlanStep
+import kotlinx.coroutines.delay
 import java.util.UUID
 
 data class OrchestrationResult(
@@ -40,40 +41,70 @@ class JarvisOrchestrator(
     ): OrchestrationResult {
         val start = System.currentTimeMillis()
 
-        // Step 1: Local offline command check
+        // Step 1: Local offline command check (single or multi-step multitasking)
         if (localCommandMode) {
-            val localMatch = LocalCommandEngine.parse(userInput)
-            if (localMatch != null) {
-                val spec = ToolRegistry.byName(localMatch.toolName)
-                val request = ActionRequest(
-                    id = UUID.randomUUID().toString(),
-                    actionId = "${localMatch.toolName}_${System.currentTimeMillis()}",
-                    integrationId = spec?.integrationId ?: "local",
-                    toolName = localMatch.toolName,
-                    input = localMatch.input,
-                    riskLevel = spec?.riskLevel ?: RiskLevel.LOW,
-                    confirmationRequired = spec?.confirmationRequired ?: false,
-                    summary = localMatch.summary
-                )
-                val result = actionEngine.execute(request)
-                val steps = result.lifecycleTrail.mapIndexed { idx, st ->
-                    TaskPlanStep(
-                        stepNumber = idx + 1,
-                        description = st.name.replace('_', ' '),
-                        status = if (st == ActionLifecycleStatus.FAILED) "failed" else "completed",
-                        toolUsed = localMatch.toolName,
-                        result = if (idx == result.lifecycleTrail.lastIndex) result.message else null
+            val localMatches = LocalCommandEngine.parseAll(userInput)
+            if (localMatches.isNotEmpty()) {
+                val allSteps = mutableListOf<TaskPlanStep>()
+                val replyLines = mutableListOf<String>()
+                var allSucceeded = true
+                var lastError: String? = null
+                var totalDuration = 0L
+                val executedTools = mutableListOf<String>()
+                val usedIntegrations = mutableListOf<String>()
+
+                for ((index, localMatch) in localMatches.withIndex()) {
+                    val spec = ToolRegistry.byName(localMatch.toolName)
+                    val request = ActionRequest(
+                        id = UUID.randomUUID().toString(),
+                        actionId = "${localMatch.toolName}_${System.currentTimeMillis()}_$index",
+                        integrationId = spec?.integrationId ?: "local",
+                        toolName = localMatch.toolName,
+                        input = localMatch.input,
+                        riskLevel = spec?.riskLevel ?: RiskLevel.LOW,
+                        confirmationRequired = spec?.confirmationRequired ?: false,
+                        summary = localMatch.summary
+                    )
+                    val prevTool = executedTools.lastOrNull()
+                    if (prevTool != null &&
+                        localMatch.toolName.startsWith("ui_") &&
+                        (prevTool == "open_app_or_url" || prevTool == "play_media_in_app" || prevTool.startsWith("ui_"))
+                    ) {
+                        delay(750L)
+                    }
+                    val result = actionEngine.execute(request)
+                    val ok = result.status == ActionLifecycleStatus.COMPLETED
+                    if (!ok) {
+                        allSucceeded = false
+                        lastError = result.error
+                    }
+                    totalDuration += result.durationMs
+                    executedTools.add(localMatch.toolName)
+                    usedIntegrations.add(request.integrationId)
+                    replyLines.add(
+                        if (localMatches.size > 1) "${index + 1}. ${result.message}" else result.message
+                    )
+                    allSteps.add(
+                        TaskPlanStep(
+                            stepNumber = index + 1,
+                            description = localMatch.summary,
+                            status = if (ok) "completed" else "failed",
+                            toolUsed = localMatch.toolName,
+                            result = result.message,
+                            error = result.error
+                        )
                     )
                 }
+
                 return OrchestrationResult(
-                    reply = result.message,
+                    reply = replyLines.joinToString("\n"),
                     engineUsed = "local",
-                    success = result.status == ActionLifecycleStatus.COMPLETED,
-                    toolExecuted = localMatch.toolName,
-                    integrationUsed = request.integrationId,
-                    durationMs = result.durationMs,
-                    planSteps = steps,
-                    errorDetails = result.error
+                    success = allSucceeded,
+                    toolExecuted = executedTools.joinToString(", "),
+                    integrationUsed = usedIntegrations.distinct().joinToString(", "),
+                    durationMs = totalDuration.coerceAtLeast(1L),
+                    planSteps = allSteps,
+                    errorDetails = lastError
                 )
             }
         }
@@ -107,30 +138,66 @@ class JarvisOrchestrator(
         val cloudResult = geminiClient.chat(userInput, model, language, responseLength, memoryContext)
         return cloudResult.fold(
             onSuccess = { response ->
-                val toolName = response.suggestedToolName
-                if (toolName != null && ToolRegistry.byName(toolName) != null) {
-                    val spec = ToolRegistry.byName(toolName)!!
-                    val exec = actionEngine.execute(
-                        ActionRequest(
-                            id = UUID.randomUUID().toString(),
-                            actionId = "${toolName}_${System.currentTimeMillis()}",
-                            integrationId = spec.integrationId,
-                            toolName = toolName,
-                            input = response.suggestedToolInput,
-                            riskLevel = spec.riskLevel,
-                            confirmationRequired = spec.confirmationRequired,
-                            summary = "${spec.name}: ${response.suggestedToolInput}"
+                val calls = response.allToolCalls.filter { ToolRegistry.byName(it.name) != null }
+                if (calls.isNotEmpty()) {
+                    val stepLines = mutableListOf<String>()
+                    val planSteps = mutableListOf<TaskPlanStep>()
+                    var allOk = true
+                    var lastErr: String? = null
+                    val toolNames = mutableListOf<String>()
+                    val integrationNames = mutableListOf<String>()
+
+                    for ((idx, call) in calls.withIndex()) {
+                        val spec = ToolRegistry.byName(call.name)!!
+                        val prevCloudTool = toolNames.lastOrNull()
+                        if (prevCloudTool != null &&
+                            call.name.startsWith("ui_") &&
+                            (prevCloudTool == "open_app_or_url" || prevCloudTool == "play_media_in_app" || prevCloudTool.startsWith("ui_"))
+                        ) {
+                            delay(750L)
+                        }
+                        val exec = actionEngine.execute(
+                            ActionRequest(
+                                id = UUID.randomUUID().toString(),
+                                actionId = "${call.name}_${System.currentTimeMillis()}_$idx",
+                                integrationId = spec.integrationId,
+                                toolName = call.name,
+                                input = call.args,
+                                riskLevel = spec.riskLevel,
+                                confirmationRequired = spec.confirmationRequired,
+                                summary = "${spec.name}: ${call.args}"
+                            )
                         )
-                    )
+                        val ok = exec.status == ActionLifecycleStatus.COMPLETED
+                        if (!ok) {
+                            allOk = false
+                            lastErr = exec.error
+                        }
+                        toolNames.add(call.name)
+                        integrationNames.add(spec.integrationId)
+                        stepLines.add(if (calls.size > 1) "${idx + 1}. ${exec.message}" else exec.message)
+                        planSteps.add(
+                            TaskPlanStep(
+                                stepNumber = idx + 1,
+                                description = spec.name,
+                                status = if (ok) "completed" else "failed",
+                                toolUsed = call.name,
+                                result = exec.message,
+                                error = exec.error
+                            )
+                        )
+                    }
+
                     OrchestrationResult(
-                        reply = "${response.text}\n\n${exec.message}".trim(),
+                        reply = "${response.text}\n\n${stepLines.joinToString("\n")}".trim(),
                         engineUsed = "gemini",
-                        success = exec.status == ActionLifecycleStatus.COMPLETED,
-                        toolExecuted = toolName,
-                        integrationUsed = spec.integrationId,
+                        success = allOk,
+                        toolExecuted = toolNames.joinToString(", "),
+                        integrationUsed = integrationNames.distinct().joinToString(", "),
                         durationMs = (System.currentTimeMillis() - start).coerceAtLeast(1L),
                         sources = response.sources,
-                        errorDetails = exec.error
+                        planSteps = planSteps,
+                        errorDetails = lastErr
                     )
                 } else {
                     OrchestrationResult(

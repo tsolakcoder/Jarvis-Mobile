@@ -28,7 +28,11 @@ class AndroidController(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    fun launchApp(packageName: String?, fallbackUrl: String? = null): Result<String> {
+    fun launchApp(
+        packageName: String?,
+        fallbackUrl: String? = null,
+        deepLinkScheme: String? = null
+    ): Result<String> {
         if (!packageName.isNullOrBlank()) {
             val nativeResult = runCatching {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -43,10 +47,46 @@ class AndroidController(private val context: Context) {
             val openedMsg = nativeResult.getOrNull()
             if (openedMsg != null) return Result.success(openedMsg)
         }
+        if (!deepLinkScheme.isNullOrBlank()) {
+            val normalizedScheme = deepLinkScheme.trim().trimEnd(':')
+            val deepLink = if (normalizedScheme.equals("spotify", ignoreCase = true)) {
+                "spotify://open"
+            } else {
+                "$normalizedScheme://"
+            }
+            val deepResult = openUrl(deepLink)
+            if (deepResult.isSuccess) return deepResult
+        }
         if (!fallbackUrl.isNullOrBlank()) {
             return openUrl(fallbackUrl)
         }
         return Result.failure(IllegalStateException("App not installed ($packageName) and no web fallback URL provided."))
+    }
+
+    fun launchAppByLabel(label: String): Result<String> = runCatching {
+        val clean = label.trim()
+        if (clean.isEmpty()) throw IllegalArgumentException("Empty app name.")
+        val pm = context.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolved = pm.queryIntentActivities(mainIntent, 0)
+        val match = resolved.firstOrNull { info ->
+            info.loadLabel(pm).toString().equals(clean, ignoreCase = true)
+        } ?: resolved.firstOrNull { info ->
+            val appLabel = info.loadLabel(pm).toString()
+            appLabel.contains(clean, ignoreCase = true) || clean.contains(appLabel, ignoreCase = true)
+        } ?: throw IllegalStateException("Installed app \"$clean\" not found.")
+
+        val pkg = match.activityInfo.packageName
+        val launchIntent = pm.getLaunchIntentForPackage(pkg)
+            ?: Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setClassName(pkg, match.activityInfo.name)
+            }
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+        "Opened ${match.loadLabel(pm)}."
     }
 
     fun openUrl(url: String): Result<String> {
@@ -188,19 +228,57 @@ class AndroidController(private val context: Context) {
         }
     }
 
-    fun playMediaInApp(query: String, preferredPackage: String? = "com.spotify.music"): Result<String> {
+    fun playMediaInApp(
+        query: String,
+        preferredPackage: String? = "com.spotify.music",
+        mediaType: String = "any"
+    ): Result<String> {
         val clean = query.trim()
+
+        // Direct Spotify URI (e.g. spotify:playlist:ID) or share URL (https://open.spotify.com/playlist/ID)
+        val spotifyIdMatch = Regex(
+            """(?:spotify:(playlist|album|track|artist):([A-Za-z0-9]+)|https?://open\.spotify\.com/(playlist|album|track|artist)/([A-Za-z0-9]+))""",
+            RegexOption.IGNORE_CASE
+        ).find(clean)
+        if (spotifyIdMatch != null) {
+            val kind = (spotifyIdMatch.groupValues[1].ifEmpty { spotifyIdMatch.groupValues[3] }).lowercase()
+            val id = spotifyIdMatch.groupValues[2].ifEmpty { spotifyIdMatch.groupValues[4] }
+            val uri = "spotify:$kind:$id"
+            if (isPackageInstalled("com.spotify.music")) {
+                val appRes = runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
+                        setPackage("com.spotify.music")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    "Opened Spotify $kind directly."
+                }
+                if (appRes.isSuccess) return appRes
+            }
+            return openUrl("https://open.spotify.com/$kind/$id")
+        }
+
+        val isPlaylist = mediaType.equals("playlist", ignoreCase = true)
         val mediaIntentResult = runCatching {
             val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                 putExtra(android.app.SearchManager.QUERY, clean)
-                putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                if (isPlaylist) {
+                    putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/playlist")
+                    putExtra(android.provider.MediaStore.EXTRA_MEDIA_PLAYLIST, clean)
+                } else {
+                    putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                }
                 if (!preferredPackage.isNullOrBlank() && isPackageInstalled(preferredPackage)) {
                     setPackage(preferredPackage)
                 }
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Searching and playing \"$clean\" inside ${preferredPackage ?: "media app"}."
+            if (isPlaylist) {
+                "Sent playlist \"$clean\" to ${preferredPackage ?: "media app"}. Tip: for exact private playlists, paste its Spotify share link."
+            } else {
+                "Searching and playing \"$clean\" inside ${preferredPackage ?: "media app"}."
+            }
         }
         if (mediaIntentResult.isSuccess) return mediaIntentResult
 
@@ -322,5 +400,13 @@ class AndroidController(private val context: Context) {
             }
         } else null
         return targeted ?: shareText("$title\n\n$content", title)
+    }
+
+    fun openAccessibilitySettings(): Result<String> = runCatching {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        "Opened Android Accessibility Settings."
     }
 }

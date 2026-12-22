@@ -32,7 +32,7 @@ class ScheduledAgentWorker(
             userInput = prompt,
             localCommandMode = true,
             online = app.container.isNetworkAvailable(),
-            model = "gemini-2.5-flash",
+            model = "gemini-helium",
             language = "en",
             responseLength = "concise",
             memoryContext = emptyList()

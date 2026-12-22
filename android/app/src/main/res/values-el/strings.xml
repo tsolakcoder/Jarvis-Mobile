@@ -11,4 +11,6 @@
     <string name="confirm_action_title">Επιβεβαίωση ενέργειας</string>
     <string name="approve">Έγκριση</string>
     <string name="cancel">Ακύρωση</string>
+    <string name="accessibility_service_label">Έλεγχος Συσκευής JARVIS (Προαιρετικό)</string>
+    <string name="accessibility_service_description">Προαιρετική υπηρεσία που επιτρέπει στον JARVIS να εκτελεί πατήματα, πληκτρολόγηση, κύλιση και πλοήγηση Πίσω/Αρχική κατόπιν δικής σας εντολής. Πεδία κωδικών, τράπεζες και πληρωμές μπλοκάρονται για ασφάλεια.</string>
 </resources>
